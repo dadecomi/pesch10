@@ -1,0 +1,23 @@
+[
+  {
+    "famiglia": "Allevamento",
+    "codice": "390",
+    "nome": "BRANZINO ALL. 300/400 g F",
+    "udm": "kg",
+    "attivo": true
+  },
+  {
+    "famiglia": "Allevamento",
+    "codice": "34217",
+    "nome": "ORATA ALL. 400/600 g F",
+    "udm": "kg",
+    "attivo": true
+  },
+  {
+    "famiglia": "Frutti di mare",
+    "codice": "45415",
+    "nome": "VONGOLA VERACE GR. EXTRA",
+    "udm": "kg",
+    "attivo": true
+  }
+]

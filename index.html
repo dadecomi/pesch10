@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Giro Pescheria v9</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0284c7">
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<style>
+body{margin:0;font-family:system-ui,Segoe UI,Roboto,Arial;background:#f7fafc;color:#0f172a}
+header{position:sticky;top:0;background:#0284c7;color:#fff;padding:10px 14px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+h1{margin:0;font-size:20px}
+.container{padding:12px;max-width:1100px;margin:0 auto 90px}
+.card{background:#fff;border-radius:16px;padding:14px;margin:10px 0;box-shadow:0 8px 24px rgba(0,0,0,.06)}
+.btn{padding:12px 14px;border:0;border-radius:12px;font-size:18px;color:#fff;background:#0284c7;cursor:pointer}
+.btn.gray{background:#334155}.btn.red{background:#ef4444}.btn.green{background:#22c55e}
+input,select,textarea{width:100%;padding:10px;border-radius:12px;border:2px solid #e5e7eb;font-size:18px}
+.row{display:flex;gap:8px}.row>*{flex:1}
+table{width:100%;border-collapse:collapse} th,td{padding:8px;border-bottom:1px solid #e5e7eb;font-size:16px;text-align:left}
+nav.bottom{position:fixed;bottom:0;left:0;right:0;display:grid;grid-template-columns:repeat(5,1fr);gap:8px;padding:8px;background:#fff;border-top:1px solid #e5e7eb}
+nav.bottom button{border:0;background:#f1f5f9;border-radius:10px;padding:10px}
+.hidden{display:none!important}.muted{color:#64748b}
+.toast{position:fixed;top:10px;right:10px;background:#111827;color:#fff;padding:12px 16px;border-radius:10px}
+.switch{position:relative;width:54px;height:30px;background:#e5e7eb;border-radius:9999px;cursor:pointer}
+.switch:after{content:'';position:absolute;top:3px;left:3px;width:24px;height:24px;background:#fff;border-radius:9999px;box-shadow:0 1px 4px rgba(0,0,0,.2);transition:all .2s}
+.switch.active{background:#22c55e}.switch.active:after{left:27px}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;z-index:50}
+.modal .box{background:#fff;border-radius:16px;padding:14px;width:min(520px,96vw);max-height:88vh;overflow:auto}
+</style>
+</head>
+<body>
+<header>
+  <h1>Giro Pescheria</h1>
+  <div class="row" style="gap:6px;align-items:center">
+    <input id="orgId" placeholder="ID azienda (es. negozio-1)" style="min-width:220px">
+    <button class="btn gray" id="saveOrg" style="width:auto">💾</button>
+  </div>
+</header>
+
+<div class="container">
+  <section id="home">
+    <div class="card">
+      <div class="row">
+        <button class="btn" id="btnNew">➕ Nuovo giro</button>
+        <button class="btn gray" id="btnCont">▶️ Riprendi ultimo</button>
+        <button class="btn" id="btnAssort">📦 Assortimento</button>
+        <button class="btn gray" id="btnStorico">🗂️ Storico</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="row"><input id="search" placeholder="Cerca prodotto"><select id="famFilter"><option value="">Tutte le famiglie</option></select></div>
+      <div id="productList"></div>
+    </div>
+  </section>
+
+  <section id="assort" class="hidden">
+    <div class="card">
+      <h3>Assortimento (semplice)</h3>
+      <div class="row"><input id="assSearch" placeholder="Cerca"><select id="assFam"><option value="">Tutte</option></select></div>
+      <div class="row"><button class="btn green" id="btnAddProd">➕ Aggiungi prodotto</button><button class="btn gray" id="btnSeed">📥 Carica elenco iniziale</button></div>
+      <div id="assTable"></div>
+    </div>
+  </section>
+
+  <section id="storico" class="hidden">
+    <div class="card"><h3>Storico giri</h3><div id="sessionList"></div></div>
+  </section>
+</div>
+
+<nav class="bottom">
+  <button data-tab="home">🏠 Home</button>
+  <button data-tab="assort">📦 Assortimento</button>
+  <button data-tab="storico">🗂️ Storico</button>
+</nav>
+
+<div id="toast" class="toast hidden"></div>
+
+<!-- Modale Aggiungi/Modifica prodotto -->
+<div id="prodModal" class="modal hidden">
+  <div class="box">
+    <h3 id="pmTitle">Nuovo prodotto</h3>
+    <div class="row"><input id="pmNome" placeholder="Nome prodotto"><input id="pmUM" value="kg" placeholder="UM"></div>
+    <div class="row"><input id="pmCod" placeholder="Codice articolo"><input id="pmFam" placeholder="Famiglia"></div>
+    <div class="row"><button class="btn" id="pmSave">💾 Salva</button><button class="btn gray" id="pmClose">Chiudi</button></div>
+  </div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.1.0/firebase-app.js";
+import { getFirestore, enableIndexedDbPersistence, collection, doc, setDoc, addDoc, getDocs, getDoc, deleteDoc, query, where, orderBy, limit } from "https://www.gstatic.com/firebasejs/12.1.0/firebase-firestore.js";
+import { firebaseConfig } from './firebase-config.js';
+if('serviceWorker' in navigator){ addEventListener('load',()=>navigator.serviceWorker.register('./sw.js')); }
+const app = initializeApp(firebaseConfig);
+const db = getFirestore(app);
+enableIndexedDbPersistence(db).catch(()=>{});
+
+const $=q=>document.querySelector(q); const toast=(m)=>{const t=$('#toast');t.textContent=m;t.classList.remove('hidden');setTimeout(()=>t.classList.add('hidden'),1500)};
+const ORG_KEY='org-id'; const getOrg=()=>localStorage.getItem(ORG_KEY)||''; const setOrg=v=>localStorage.setItem(ORG_KEY,v||'');
+$('#orgId').value=getOrg(); $('#saveOrg').onclick=()=>{ setOrg($('#orgId').value.trim()); toast('ID salvato'); };
+
+const colProducts = () => collection(db,'products');
+const colSessions = () => collection(db,'giri');
+const PASSWORD='COMI1234';
+
+function setTab(t){ ['home','assort','storico'].forEach(id=>document.getElementById(id).classList.toggle('hidden',id!==t)); if(t==='assort') renderAssort(); if(t==='storico') renderStorico(); }
+document.querySelectorAll('nav.bottom button').forEach(b=>b.onclick=()=>setTab(b.getAttribute('data-tab')));
+$('#btnAssort').onclick=()=>setTab('assort'); $('#btnStorico').onclick=()=>setTab('storico');
+
+// ------- Assortimento semplice -------
+let PRODUCTS=[];
+function families(){const s=new Set(PRODUCTS.map(p=>p.famiglia).filter(Boolean));return [...s].sort();}
+
+async function loadProducts(){
+  const org=getOrg(); const snap = org ? await getDocs(query(colProducts(), where('orgId','==',org))) : await getDocs(colProducts());
+  PRODUCTS = snap.docs.map(d=>d.data()).sort((a,b)=>a.nome.localeCompare(b.nome));
+  renderFamFilters(); renderHomeList(); renderAssort();
+}
+
+function renderFamFilters(){
+  const fams=families();
+  const sel1=$('#famFilter'); sel1.innerHTML='<option value="">Tutte le famiglie</option>'+fams.map(f=>`<option>${f}</option>`).join('');
+  const sel2=$('#assFam'); sel2.innerHTML='<option value="">Tutte</option>'+fams.map(f=>`<option>${f}</option>`).join('');
+}
+
+function productFilter(list, term, fam){
+  term=(term||'').toLowerCase();
+  return list.filter(p=>(!fam||p.famiglia===fam) && (!term||p.nome.toLowerCase().includes(term)||(p.codice||'').toLowerCase().includes(term)));
+}
+
+function renderHomeList(){
+  const list=$('#productList'); const term=$('#search').value; const fam=$('#famFilter').value;
+  const rows=productFilter(PRODUCTS,term,fam);
+  list.innerHTML = rows.map(p=>`<div class='card'><b>${p.nome}</b><div class='muted'>${p.famiglia||''} • UM ${p.udm||'kg'} ${p.codice?('• cod '+p.codice):''}</div></div>`).join('') || '<div class="muted">Nessun prodotto</div>';
+}
+$('#search').addEventListener('input',renderHomeList); $('#famFilter').addEventListener('change',renderHomeList);
+
+// Assort table
+function renderAssort(){
+  const term=$('#assSearch').value; const fam=$('#assFam').value; const rows=productFilter(PRODUCTS,term,fam);
+  const html = `<table><thead><tr><th>Nome</th><th>UM</th><th>Codice</th><th>Famiglia</th><th></th></tr></thead><tbody>${
+    rows.map(p=>`<tr><td>${p.nome}</td><td>${p.udm||'kg'}</td><td>${p.codice||''}</td><td>${p.famiglia||''}</td><td>
+      <button class='btn gray' data-edit='${p.id}'>✏️</button>
+      <button class='btn red' data-del='${p.id}'>🗑️</button>
+    </td></tr>`).join('')
+  }</tbody></table>`;
+  $('#assTable').innerHTML = rows.length?html:'<div class="muted">Assortimento vuoto</div>';
+  document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>openProdModal(b.getAttribute('data-edit')));
+  document.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>delProduct(b.getAttribute('data-del')));
+}
+$('#assSearch').addEventListener('input',renderAssort); $('#assFam').addEventListener('change',renderAssort);
+
+function openProdModal(id){
+  const isNew = !id;
+  $('#pmTitle').textContent = isNew? 'Nuovo prodotto' : 'Modifica prodotto';
+  const p = isNew? {nome:'',udm:'kg',codice:'',famiglia:''} : PRODUCTS.find(x=>x.id===id);
+  $('#pmNome').value=p?.nome||''; $('#pmUM').value=p?.udm||'kg'; $('#pmCod').value=p?.codice||''; $('#pmFam').value=p?.famiglia||'';
+  $('#prodModal').classList.remove('hidden');
+  $('#pmSave').onclick = async ()=>{
+    const org=getOrg()||null;
+    const data={ id: id||('P'+Date.now()), orgId:org, nome:$('#pmNome').value.trim(), udm:$('#pmUM').value||'kg', codice:$('#pmCod').value||'', famiglia:$('#pmFam').value||'' };
+    await setDoc(doc(colProducts(), data.id), data);
+    toast(isNew?'Prodotto aggiunto':'Prodotto aggiornato');
+    $('#prodModal').classList.add('hidden');
+    await loadProducts();
+  };
+}
+$('#pmClose').onclick=()=>$('#prodModal').classList.add('hidden');
+$('#btnAddProd').onclick=()=>openProdModal(null);
+
+async function delProduct(id){
+  if(!confirm('Eliminare questo prodotto?')) return;
+  await deleteDoc(doc(colProducts(), id)); toast('Prodotto eliminato'); await loadProducts();
+}
+
+// Auto-seed button
+$('#btnSeed').onclick = async ()=>{
+  const org=getOrg()||null;
+  // controlla se è già pieno
+  const snap = await getDocs(query(colProducts(), org?where('orgId','==',org):where('udm','!=','__none__'), limit(1)));
+  if(!snap.empty){ toast('Assortimento già presente'); return; }
+  const resp = await fetch('./products-seed.json'); const seed = await resp.json();
+  let count=0;
+  for(const item of seed){
+    const id='P'+Math.random().toString(36).slice(2);
+    await setDoc(doc(colProducts(), id), {id, orgId:org, nome:item.nome, udm:item.udm||'kg', codice:item.codice||'', famiglia:item.famiglia||''});
+    count++;
+  }
+  toast(`Caricati ${count} prodotti`);
+  await loadProducts();
+};
+
+// ------- Storico (minimal: solo lista, elimina con password) -------
+async function renderStorico(){
+  const org=getOrg(); const snap = await getDocs(query(colSessions(), orderBy('dateISO','desc')));
+  const list = snap.docs.map(d=>d.data()).filter(s=>!org||s.orgId===org);
+  $('#sessionList').innerHTML = list.map(s=>`<div class='card'><b>${s.name}</b> <span class='muted'>${new Date(s.dateISO).toLocaleString()}</span> <button class='btn red' data-del='${s.id}'>Elimina</button></div>`).join('') || '<div class="muted">Nessun giro</div>';
+  document.querySelectorAll('#sessionList [data-del]').forEach(b=>b.onclick=async()=>{
+    const pass = prompt('Password?'); if(pass!=='COMI1234'){ toast('Password errata'); return;}
+    await deleteDoc(doc(colSessions(), b.getAttribute('data-del'))); toast('Giro eliminato'); renderStorico();
+  });
+}
+
+// ------- Nuovo giro (minimal) -------
+function newSessionId(){ const d=new Date(); const pad=n=>String(n).padStart(2,'0'); return `S${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`; }
+$('#btnNew').onclick = async ()=>{
+  const id=newSessionId(); const s={id, orgId:getOrg()||null, name:`Giro scadenze ${new Date().toLocaleString()}`, dateISO:new Date().toISOString(), status:'open'};
+  await setDoc(doc(colSessions(), id), s); toast('Giro creato'); setTab('storico'); renderStorico();
+};
+$('#btnCont').onclick = ()=>{ setTab('storico'); };
+
+// Init: se non ci sono prodotti per questa org, mostra subito Assortimento e suggerisci Seed
+(async function init(){ if('serviceWorker' in navigator){ navigator.serviceWorker.ready.catch(()=>{}); } await loadProducts(); if(PRODUCTS.length===0){ setTab('assort'); toast('Assortimento vuoto: premi "Carica elenco iniziale"'); } })();
+</script>
+</body>
+</html>
